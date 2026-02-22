@@ -1,0 +1,217 @@
+<script type="module">
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import {
+getAuth,
+signInWithEmailAndPassword,
+signOut,
+onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+
+import {
+getFirestore,
+collection,
+addDoc,
+getDocs,
+deleteDoc,
+doc
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+/* CONFIG */
+
+const firebaseConfig = {
+apiKey: "AIzaSyD-oG1Q4TDbfy4K09wG1Qzaq7VgAnVAZT8",
+  authDomain: "shopeasy45.firebaseapp.com",
+  projectId: "shopeasy45",
+  storageBucket: "shopeasy45.firebasestorage.app",
+  messagingSenderId: "319941627859",
+  appId: "1:319941627859:web:cecf20d216028a6a3ae926",
+  measurementId: "G-DH04T6ZJ8H"
+
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+/* ===== Anti Bruteforce Login Guard ===== */
+
+let loginBlock = false;
+let attempt = 0;
+
+window.login = async function(){
+
+if(loginBlock){
+alert("Temporary locked. Wait 2 minutes.");
+return;
+}
+
+let email = emailInput.value;
+let pass = passwordInput.value;
+
+try{
+
+await signInWithEmailAndPassword(auth,email,pass);
+
+attempt = 0;
+
+}catch{
+
+attempt++;
+
+if(attempt > 5){
+loginBlock = true;
+
+setTimeout(()=>{
+loginBlock = false;
+attempt = 0;
+},120000);
+}
+
+alert("Login Failed");
+
+}
+
+}
+
+/* DOM */
+
+const loginBox = document.getElementById("loginBox");
+const adminPanel = document.getElementById("adminPanel");
+const emailInput = document.getElementById("email");
+const passwordInput = document.getElementById("password");
+
+/* ===== Session Lock ===== */
+
+let currentUserUID = null;
+
+onAuthStateChanged(auth,(user)=>{
+
+if(user && user.emailVerified){
+
+currentUserUID = user.uid;
+
+loginBox.style.display="none";
+adminPanel.style.display="block";
+
+loadProducts();
+
+}else{
+
+currentUserUID = null;
+
+signOut(auth).catch(()=>{});
+
+loginBox.style.display="block";
+adminPanel.style.display="none";
+
+}
+
+});
+
+/* Logout */
+
+window.logout = () => signOut(auth);
+
+/* ===== Product Loader ===== */
+
+async function loadProducts(){
+
+let div = document.getElementById("products");
+div.innerHTML="";
+
+let snap = await getDocs(collection(db,"products"));
+
+snap.forEach(d=>{
+let data = d.data();
+
+div.innerHTML += `
+<div class="card">
+<img src="${data.image}">
+<p>${escapeHTML(data.title||"")}</p>
+<p><b>${escapeHTML(data.price||"")}</b></p>
+<button onclick="deleteProduct('${d.id}')">Delete</button>
+</div>
+`;
+
+});
+
+}
+
+/* ===== Safe Add Product ===== */
+
+window.addProduct = function(){
+
+if(!auth.currentUser || !auth.currentUser.emailVerified){
+alert("Not authorized");
+return;
+}
+
+let input = document.createElement("input");
+input.type = "file";
+
+input.onchange = function(e){
+
+let file = e.target.files[0];
+
+if(!file || file.size > 2*1024*1024){
+alert("File must be under 2MB");
+return;
+}
+
+let reader = new FileReader();
+
+reader.onload = async function(){
+
+let title = prompt("Title");
+let price = prompt("Price");
+
+if(!title || !price) return;
+
+await addDoc(collection(db,"products"),{
+title:escapeHTML(title),
+price:escapeHTML(price),
+image:reader.result,
+owner:auth.currentUser.uid,
+time:Date.now()
+});
+
+loadProducts();
+
+}
+
+reader.readAsDataURL(file);
+
+}
+
+input.click();
+
+}
+
+/* ===== Delete Protection ===== */
+
+window.deleteProduct = async function(id){
+
+if(!auth.currentUser){
+alert("Unauthorized");
+return;
+}
+
+if(!confirm("Delete product?")) return;
+
+await deleteDoc(doc(db,"products",id));
+
+loadProducts();
+
+}
+
+/* ===== HTML Escape Anti XSS ===== */
+
+function escapeHTML(str){
+return str
+.replace(/&/g,"&amp;")
+.replace(/</g,"&lt;")
+.replace(/>/g,"&gt;");
+}
+
+</script>
